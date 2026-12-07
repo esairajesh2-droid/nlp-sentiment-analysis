@@ -1,7 +1,13 @@
+
 import streamlit as st
 import joblib
 import re
 import nltk
+import speech_recognition as sr
+import io
+import wave
+
+from audio_recorder_streamlit import audio_recorder
 
 from nltk.corpus import stopwords
 from nltk.stem import PorterStemmer
@@ -21,18 +27,15 @@ st.set_page_config(
 st.markdown("""
 <style>
 
-/* Main background */
 .stApp {
     background: linear-gradient(135deg, #0f172a, #1e293b);
 }
 
-/* Main container */
 .block-container {
     padding-top: 3rem;
     max-width: 850px;
 }
 
-/* All text visibility */
 .stApp,
 .stApp p,
 .stApp label,
@@ -42,7 +45,6 @@ st.markdown("""
     color: #f8fafc !important;
 }
 
-/* Main title */
 .title {
     text-align: center;
     font-size: 42px;
@@ -51,7 +53,6 @@ st.markdown("""
     margin-bottom: 10px;
 }
 
-/* Subtitle */
 .subtitle {
     text-align: center;
     font-size: 17px;
@@ -59,7 +60,6 @@ st.markdown("""
     margin-bottom: 40px;
 }
 
-/* Input box */
 .stTextArea textarea {
     background-color: #1e293b !important;
     color: #ffffff !important;
@@ -72,7 +72,6 @@ st.markdown("""
     color: #94a3b8 !important;
 }
 
-/* Button */
 .stButton button {
     background: linear-gradient(90deg, #6366f1, #8b5cf6);
     color: white !important;
@@ -90,7 +89,6 @@ st.markdown("""
     transform: scale(1.02);
 }
 
-/* Result card */
 .result-card {
     padding: 30px;
     border-radius: 16px;
@@ -108,19 +106,16 @@ st.markdown("""
     margin: 0;
 }
 
-/* Positive */
 .positive {
     background-color: #064e3b;
     border: 1px solid #10b981;
 }
 
-/* Negative */
 .negative {
     background-color: #7f1d1d;
     border: 1px solid #ef4444;
 }
 
-/* Footer */
 .footer {
     text-align: center;
     color: #94a3b8;
@@ -184,6 +179,50 @@ def preprocess_text(text):
     return ' '.join(words)
 
 
+# ---------------- SENTIMENT PREDICTION ----------------
+
+def predict_sentiment(review):
+
+    cleaned_review = preprocess_text(review)
+
+    review_vector = vectorizer.transform(
+        [cleaned_review]
+    )
+
+    prediction = model.predict(
+        review_vector
+    )[0]
+
+    return str(prediction).lower()
+
+
+# ---------------- DISPLAY RESULT ----------------
+
+def display_result(sentiment):
+
+    if sentiment == "positive":
+
+        st.markdown("""
+        <div class="result-card positive">
+            <h2>😊 Positive Sentiment</h2>
+            <p>This review expresses a positive opinion!</p>
+        </div>
+        """, unsafe_allow_html=True)
+
+    elif sentiment == "negative":
+
+        st.markdown("""
+        <div class="result-card negative">
+            <h2>😞 Negative Sentiment</h2>
+            <p>This review expresses a negative opinion.</p>
+        </div>
+        """, unsafe_allow_html=True)
+
+    else:
+
+        st.info(f"Predicted Sentiment: {sentiment}")
+
+
 # ---------------- APPLICATION HEADER ----------------
 
 st.markdown(
@@ -199,7 +238,7 @@ st.markdown(
 )
 
 
-# ---------------- USER INPUT ----------------
+# ---------------- TEXT INPUT ----------------
 
 st.subheader("✍️ Enter Your Movie Review")
 
@@ -211,8 +250,6 @@ review = st.text_area(
 )
 
 
-# ---------------- PREDICTION ----------------
-
 if st.button("✨ Analyze Sentiment", use_container_width=True):
 
     if not review.strip():
@@ -221,45 +258,71 @@ if st.button("✨ Analyze Sentiment", use_container_width=True):
 
     else:
 
-        cleaned_review = preprocess_text(review)
+        sentiment = predict_sentiment(review)
 
-        review_vector = vectorizer.transform(
-            [cleaned_review]
-        )
+        display_result(sentiment)
 
-        prediction = model.predict(
-            review_vector
-        )[0]
 
-        sentiment = str(prediction).lower()
+# ---------------- VOICE INPUT ----------------
 
-        if sentiment == "positive":
+st.divider()
 
-            st.markdown("""
-            <div class="result-card positive">
-                <h2>😊 Positive Sentiment</h2>
-                <p>This review expresses a positive opinion!</p>
-            </div>
-            """, unsafe_allow_html=True)
+st.subheader("🎤 Speak Your Movie Review")
 
-        elif sentiment == "negative":
+st.write("Click the microphone button and record your movie review.")
 
-            st.markdown("""
-            <div class="result-card negative">
-                <h2>😞 Negative Sentiment</h2>
-                <p>This review expresses a negative opinion.</p>
-            </div>
-            """, unsafe_allow_html=True)
+audio_bytes = audio_recorder(
+    text="",
+    recording_color="#e74c3c",
+    neutral_color="#6366f1",
+    icon_name="microphone",
+    icon_size="2x"
+)
 
-        else:
 
-            st.info(f"Predicted Sentiment: {prediction}")
+if audio_bytes:
+
+    st.audio(audio_bytes, format="audio/wav")
+
+    if st.button("🎯 Analyze Voice Review", use_container_width=True):
+
+        recognizer = sr.Recognizer()
+
+        try:
+
+            with sr.AudioFile(io.BytesIO(audio_bytes)) as source:
+
+                audio = recognizer.record(source)
+
+            voice_review = recognizer.recognize_google(audio)
+
+            st.success("Speech recognized successfully!")
+
+            st.write("**Recognized Review:**")
+
+            st.write(voice_review)
+
+            sentiment = predict_sentiment(voice_review)
+
+            display_result(sentiment)
+
+        except sr.UnknownValueError:
+
+            st.warning("Could not understand your voice. Please try again.")
+
+        except sr.RequestError:
+
+            st.error("Speech recognition service unavailable. Check your internet connection.")
+
+        except Exception as e:
+
+            st.error(f"Audio processing error: {e}")
 
 
 # ---------------- FOOTER ----------------
 
 st.markdown("""
 <div class="footer">
-    Built with Python | Streamlit | Scikit-learn | TF-IDF | LinearSVC
+    Built with Python | Streamlit | Scikit-learn | TF-IDF | LinearSVC | Speech Recognition
 </div>
 """, unsafe_allow_html=True)
